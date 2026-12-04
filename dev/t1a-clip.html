@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[dev] T1A clip player</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css">
+<style>
+  .wrap { max-width: 900px; margin: 16px auto; padding: 0 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .bar { max-width: 900px; margin: 16px auto 0; padding: 0 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .box { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--surface); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="ts-chip" data-theme-set="light">light</button>
+  <button class="ts-chip" data-theme-set="dark">dark</button>
+  <button class="ts-chip" data-theme-set="">auto</button>
+  <span id="log" style="align-self:center;color:var(--muted);font-size:14px"></span>
+</div>
+<div class="wrap">
+  <div class="box" id="a"></div>
+  <div class="box" id="b" style="max-width:320px"></div>
+</div>
+<script type="module">
+import { createClip } from '../js/clips/player.js';
+import { circle, text, line, arrow, rect, bar, mower2d, tree2d, colors } from '../js/clips/draw2d.js';
+
+function spec(title, loop) {
+  return {
+    title, duration: 6, loop,
+    draw(g, t, w, h, col) {
+      const k = t / 6;
+      text(g, 'ทดสอบ: ลูกบอลวิ่งไปทางขวา', 12, 24, { size: 15, color: col.ink });
+      line(g, [[20, h / 2], [w - 20, h / 2]], { color: col.line, width: 3 });
+      const x = 20 + (w - 40) * k;
+      circle(g, x, h / 2, 12, { fill: col.brand, stroke: col.lime, width: 3 });
+      arrow(g, 20, h / 2 + 34, x, h / 2 + 34, { color: col.uwb, width: 3, head: 10 });
+      mower2d(g, w * 0.25, h * 0.75, k * 6, 40, { depthCone: true, frontCone: true });
+      mower2d(g, w * 0.5, h * 0.75, 0, 40, { ghost: true });
+      tree2d(g, w * 0.7, h * 0.75, 12, { state: 'tree', ringPx: 30 });
+      tree2d(g, w * 0.8, h * 0.75, 12, { state: 'nottree' });
+      tree2d(g, w * 0.9, h * 0.75, 12, { state: 'unknown' });
+      bar(g, 20, h - 26, w - 40, 10, k, { color: col.lidar });
+      text(g, `${(k * 100).toFixed(0)}%`, w - 20, h - 32, { size: 13, color: col.muted, align: 'right' });
+      rect(g, 20, 40, 60, 24, { fill: col.warn, radius: 6 });
+    },
+  };
+}
+const a = createClip(document.getElementById('a'), spec('คลิปทดสอบ (เล่นครั้งเดียว)', false));
+const b = createClip(document.getElementById('b'), { ...spec('คลิปทดสอบ วนซ้ำ', true), aspect: 1 });
+window.clips = { a, b };
+document.querySelectorAll('[data-theme-set]').forEach((btn) => btn.addEventListener('click', () => {
+  const v = btn.dataset.themeSet;
+  if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme;
+  window.dispatchEvent(new Event('themechange'));
+  document.getElementById('log').textContent = 'brand=' + colors().brand + ' bg=' + colors().bg;
+}));
+</script>
+</body>
+</html>

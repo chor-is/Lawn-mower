@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตาสวน · จำลองแผนที่และการวิ่ง</title>
+<meta name="description" content="จำลองการทำแผนที่และการวิ่งของรถตัดหญ้าในสวนทุเรียน">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/part1.css">
+<link rel="stylesheet" href="css/part2a.css">
+<link rel="stylesheet" href="css/part2b.css">
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+
+<header class="ts-header">
+  <div class="ts-header__inner">
+    <h1>ตาสวน</h1>
+    <p>จำลองการทำแผนที่และการวิ่งของรถตัดหญ้าในสวนทุเรียน</p>
+    <nav class="ts-parts" role="tablist" aria-label="เลือกส่วน">
+      <button type="button" role="tab" class="ts-part" data-part="p1" aria-selected="true">ส่วนที่ 1 ทำแผนที่</button>
+      <button type="button" role="tab" class="ts-part" data-part="p2" aria-selected="false" tabindex="-1">ส่วนที่ 2 อัลกอริทึมการวิ่ง</button>
+    </nav>
+  </div>
+</header>
+
+<main class="ts-main">
+  <nav class="ts-subtabs" role="tablist" aria-label="เลือกหัวข้อ"></nav>
+  <h2 class="ts-title"></h2>
+  <div class="ts-cases" role="group" aria-label="เลือกกรณี"></div>
+
+  <section class="ts-stage">
+    <div class="ts-left">
+      <div class="ts-viewport" id="viewport">
+        <div class="ts-loading">กำลังโหลดฉาก 3 มิติ…</div>
+      </div>
+      <div class="ts-progress" aria-hidden="true"><i></i></div>
+      <p class="ts-caption" aria-live="polite"></p>
+    </div>
+    <aside class="ts-panel" id="panel" hidden></aside>
+  </section>
+  <noscript><p class="ts-caption">ต้องเปิด JavaScript เพื่อดูภาพจำลองนี้</p></noscript>
+</main>
+
+<footer class="ts-footer">
+  <p class="ts-footer__line">ภาพจำลองเพื่ออธิบายหลักการ ตัวเลขที่มีคำว่า (ตัวอย่าง) เป็นค่าสมมติ ต้องปรับหลังทดลองกับรถจริง</p>
+  <details>
+    <summary>เกี่ยวกับภาพจำลองนี้</summary>
+    <div class="ts-footer__body">
+      <p>ภาพจำลองนี้ใช้อธิบายหลักการ ตัวเลขที่มีคำว่า (ตัวอย่าง) ยังไม่ได้มาจากการทดลองจริง ระบบตรวจจับใดๆ ไม่ถูกต้อง 100% จึงมีกันชน ปุ่มหยุดฉุกเฉิน และรีโมทเป็นชั้นความปลอดภัยสำรองเสมอ</p>
+      <ul>
+        <li>ค่าความคลาด เกณฑ์ ขนาดเขตเสี่ยงและเขตเฝ้าระวัง มุมมองกล้อง ตัวคูณเร่งภาพ และค่าความมั่นใจที่ขึ้นบนจอ เป็นค่าตัวอย่างเพื่อให้เห็นหลักการ</li>
+        <li>Visual SLAM แสดงเป็นแนวคิดว่าตำแหน่งที่ประมาณจากภาพคลาดสะสมได้ ไม่ได้อ้างไลบรารีหรือความแม่นยำใดๆ</li>
+        <li>ระยะที่ประมาณจากกระแสมอเตอร์เป็นค่าคร่าวๆ จากแบบจำลอง ส่วนระยะจาก IMU เชื่อได้แค่ช่วงสั้น</li>
+        <li>UWB ต้องมีบีคอนอย่างน้อย 3 ต้น วางไม่เรียงเป็นแนวเดียวกัน และไม่มีของบังระหว่างบีคอนกับรถ ที่นี่ไม่ได้ระบุตัวเลขความแม่นยำระดับเซนติเมตร ระบบนี้ไม่ใช้ GPS</li>
+        <li>การรู้ว่าสิ่งนั้นคืออะไร กับการรู้ว่ามีของขวางทางหรือไม่ เป็นคนละระบบกัน และไม่มีระบบไหนจับได้ครบทุกกรณี</li>
+        <li>กล้องวัดความลึกอาจเพี้ยนได้เมื่อโดนแดดตรง กล้องวัดความลึกหันซ้ายเพื่อมองลำต้น ส่วนอันตรายด้านหน้า เช่นหลุมและคูน้ำ ต้องพึ่งกล้องหน้า LiDAR และเขตแดงที่วาดไว้ในแผนที่</li>
+        <li>ใบมีดในภาพเป็นขนาด 16 นิ้ว การมีล้ออิสระ และการตอบสนองเมื่อชนกันชน เป็นแนวทางออกแบบที่ทีมยังต้องตัดสินใจ</li>
+        <li>ภาพจำลองวาดเส้นตัดห่าง 1.0 ม. เพื่อให้ดูง่าย ของจริงราว 0.35 ม. และเร่งเวลาให้เร็วกว่าจริง (ดูตัวคูณ ×k ที่มุมจอ)</li>
+        <li>ช่องกรอกระยะปลูกในเว็บนี้สร้างสวนตัวอย่างใหม่ ในแอปจริงระยะปลูกใช้ช่วยจัดตารางและตั้งชื่อต้นไม้ ไม่ได้ขยับต้นไม้จริง</li>
+      </ul>
+    </div>
+  </details>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

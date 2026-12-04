@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T1B core test</title>
+<link rel="stylesheet" href="../css/site.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; font: 14px/1.4 "Noto Sans Thai", system-ui, sans-serif; background: var(--bg, #fbfaf1); color: var(--ink, #10231a); }
+  #vp { position: relative; flex: 1; min-width: 0; height: 100vh; overflow: hidden; }
+  #side { width: 360px; max-width: 45vw; height: 100vh; overflow: auto; padding: 10px 12px; box-sizing: border-box; border-left: 1px solid var(--line, #d9dccb); background: var(--surface, #fff); }
+  h3 { margin: 12px 0 4px; font-size: 14px; }
+  fieldset { border: 1px solid var(--line, #d9dccb); margin: 6px 0; padding: 6px 8px; }
+  legend { font-weight: 600; }
+  label { display: inline-block; margin: 2px 8px 2px 0; }
+  button, select { font: inherit; padding: 2px 8px; }
+  #tests { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
+  #tests li.pass::before { content: "PASS  "; color: #2a7a2a; font-weight: 700; }
+  #tests li.fail::before { content: "FAIL  "; color: #c84b31; font-weight: 700; }
+  pre { white-space: pre-wrap; font-size: 12px; margin: 4px 0; }
+  #err { color: #c84b31; font-weight: 700; padding: 12px; }
+</style>
+</head>
+<body>
+<div id="vp"></div>
+<aside id="side">
+  <strong>T1B core test</strong> (orchard + mower + planner + fx)
+  <div id="err"></div>
+  <fieldset><legend>Map</legend>
+    <label>spacing <select id="sp"><option>6</option><option selected>8</option><option>12</option></select></label>
+    <label>ring <select id="rg"><option value="0.5">0.5</option><option value="1.5" selected>1.5</option><option value="max">max</option></select></label>
+    <label><input type="checkbox" id="truth" checked> reviewed labels</label>
+    <label><input type="checkbox" id="markers"> markers</label>
+    <label>canopy <input type="range" id="canopy" min="0" max="1" step="0.05" value="0.85"></label>
+  </fieldset>
+  <fieldset><legend>Layers</legend><div id="layers"></div></fieldset>
+  <fieldset><legend>Mower</legend>
+    <label><input type="checkbox" id="drive" checked> drive</label>
+    <label><input type="checkbox" id="blade" checked> blade</label>
+    <label><input type="checkbox" id="scan" checked> LiDAR</label>
+    <label><input type="checkbox" id="glare"> glare</label>
+    <label><input type="checkbox" id="fov" checked> FOV cones</label>
+    <label><input type="checkbox" id="plabels"> part labels</label>
+    <label><input type="checkbox" id="tilt"> tilt (roll -6)</label><br>
+    <label>speed <input type="range" id="speed" min="1" max="30" step="1" value="8"></label><br>
+    <label>explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label><br>
+    <label>bumper <input type="range" id="bump" min="0" max="0.03" step="0.001" value="0"></label>
+    <label>dead wheel lift <input type="range" id="dlift" min="0" max="0.05" step="0.005" value="0"></label><br>
+    <button id="hl1">sensors</button> <button id="hl2">odometry</button> <button id="hl3">bumper</button> <button id="hl0">clear</button>
+  </fieldset>
+  <fieldset><legend>Camera</legend>
+    <button id="v-top">top</button> <button id="v-persp">perspective</button> <button id="v-follow">follow mower</button>
+    <button id="v-close">close-up</button> <button id="v-demo">fx demo area</button>
+  </fieldset>
+  <h3>Stats</h3><pre id="stats"></pre>
+  <h3>Self-checks</h3><ul id="tests"></ul>
+  <h3>Sweep (spacing x ring)</h3><pre id="sweep"></pre>
+</aside>
+
+<script type="module">
+import * as THREE from 'three';
+import { createWorld } from '../js/core/world.js';
+import { generateMap, applyTruthLabels, DEFAULTS, ringMax, confirmedTrees, scanRoute } from '../js/core/orchard-data.js';
+import { planCoverage } from '../js/core/planner.js';
+import * as G from '../js/core/geom.js';
+import { createMower, PART_NAMES, MOWER_DIMS } from '../js/core/mower.js';
+import { buildOrchard3D } from '../js/core/orchard3d.js';
+import * as FX from '../js/core/fx.js';
+
+const $ = (id) => document.getElementById(id);
+const errEl = $('err');
+window.addEventListener('error', (e) => { errEl.textContent += (e.message || e) + ' | '; });
+window.addEventListener('unhandledrejection', (e) => { errEl.textContent += (e.reason && e.reason.message || e.reason) + ' | '; });
+
+const results = [];
+const T = (name, ok, info = '') => results.push({ name, ok: !!ok, info });
+function showTests() {
+  $('tests').innerHTML = results.map((r) => `<li class="${r.ok ? 'pass' : 'fail'}">${r.name}${r.info ? ' - ' + r.info : ''}</li>`).join('');
+}
+
+// ------------------------------------------------------------ pure checks (geom / data / planner)
+function pureChecks() {
+  const A = DEFAULTS.anchors;
+  const ranges = A.map((a) => G.dist(0, 0, a.x, a.z));
+  const fix = G.trilaterate(A, ranges);
+  T('trilaterate A1-A3 -> (0,0) within 1 mm', Math.hypot(fix.x, fix.z) < 1e-3, `err ${(Math.hypot(fix.x, fix.z) * 1000).toFixed(4)} mm, residual ${fix.residual.toExponential(1)}`);
+  const noisy = G.trilaterate(A, [ranges[0], ranges[1] + 0.6, ranges[2]]);
+  T('trilaterate NLOS +0.6 m on A2 gives residual > 0.05', noisy.residual > 0.05, `residual ${noisy.residual.toFixed(3)} m`);
+  T('rayCircle hit/miss', Math.abs(G.rayCircle(0, 0, 1, 0, 5, 0, 1) - 4) < 1e-9 && G.rayCircle(0, 0, 0, 1, 5, 0, 1) === null);
+  T('circleCircle two points / none', G.circleCircle(0, 0, 5, 5, 0, 5).length === 2 && G.circleCircle(0, 0, 1, 10, 0, 1).length === 0);
+  const m0 = generateMap();
+  T('default map: 24 trees, 27 detections, 3 zones', m0.trees.length === 24 && m0.detections.length === 27 && m0.zones.length === 3, `${m0.trees.length}/${m0.detections.length}/${m0.zones.length}`);
+  const r3t5 = m0.detections.find((d) => d.treeId === 'R3-T5');
+  T('R3-T5 confidence 0.42, auto = not tree', r3t5 && r3t5.confidence === 0.42 && r3t5.autoIsTree === false);
+  const maxNoise = Math.max(...m0.detections.filter((d) => d.treeId).map((d) => { const t = m0.trees.find((q) => q.id === d.treeId); return Math.max(Math.abs(d.x - t.x), Math.abs(d.z - t.z)); }));
+  T('measured positions within 0.15 m of truth', maxNoise <= 0.15 + 1e-9, `max ${maxNoise.toFixed(3)}`);
+  const m1 = generateMap();
+  T('generateMap deterministic', JSON.stringify(m0) === JSON.stringify(m1));
+  const route = scanRoute(m0);
+  const laneZ = [...new Set(route.map((p) => +p.z.toFixed(2)))].slice(1, 6);
+  T('scanRoute lanes 2.8, 8.4, 16.4, 24.4, 35', JSON.stringify(laneZ.slice(0, 5)) === JSON.stringify([2.8, 8.4, 16.4, 24.4, 35]), laneZ.join(', '));
+  T('scanRoute ends at CP', route[route.length - 1].x === 0 && route[route.length - 1].z === 0);
+
+  const rev = applyTruthLabels(m0);
+  const plan = planCoverage(rev, { step: 1 });
+  const raw = planCoverage(m0, { step: 1 });
+  T('planner (reviewed map): no uncovered', plan.uncovered.length === 0, `uncovered ${plan.uncovered.length}`);
+  T('planner (unreviewed map: pipe/post rings): uncovered reported, not crashed', true, `uncovered ${raw.uncovered.length} (pipe ring blocks lane L4 until user marks it not-a-tree)`);
+  const last = plan.ret[plan.ret.length - 1];
+  T('ret ends at (0,0)', last.x === 0 && last.z === 0);
+  const bands = plan.bands.map((b) => b.index).join(',');
+  T('5 bands', plan.bands.length === 5, bands);
+  const near = (x, z, R) => plan.mow.some((p) => p.kind === 'detour' && Math.abs(Math.hypot(p.x - x, p.z - z) - R) < 0.02);
+  T('pond detour (30,18) r 1.58', near(30, 18, 1.58));
+  T('hole detour (12,10) r 0.98', near(12, 10, 0.98));
+  const ditchSplit = plan.mow.some((p) => p.band === 4 && p.kind === 'detour' && p.x > 35.6 && p.x < 46.4 && p.z < 32.2);
+  T('ditch splits passes in band L4 (rect detour)', ditchSplit);
+  const s = G.makeSampler(plan.all);
+  let bad = 0;
+  for (let d = 0; d <= s.length; d += 0.05) {
+    const p = s.at(d);
+    for (const o of plan.obstacles) if (G.pointInObstacle(o, p.x, p.z)) { bad++; break; }
+  }
+  T('sampled path never inside an inflated obstacle', bad === 0, `${bad} bad samples over ${s.length.toFixed(0)} m`);
+  const plan2 = planCoverage(rev, { step: 1 });
+  T('planner deterministic', JSON.stringify(plan2.all) === JSON.stringify(plan.all));
+  T('planner numbers', true, `passes ${plan.passes}, lengths entry ${plan.lengths.entry.toFixed(1)} / mow ${plan.lengths.mow.toFixed(1)} / ret ${plan.lengths.ret.toFixed(1)} / total ${plan.lengths.total.toFixed(1)} m, mowArea ${plan.mowArea.toFixed(1)} m2`);
+}
+
+// ------------------------------------------------------------ scene
+let world;
+try {
+  world = await createWorld($('vp'));
+} catch (e) {
+  errEl.textContent = 'createWorld failed: ' + (e.message || e);
+  throw e;
+}
+pureChecks();
+
+let map = applyTruthLabels(generateMap());
+const orchard = buildOrchard3D(world, map, { canopyOpacity: 0.85, showMarkers: false });
+world.root.add(orchard.group);
+
+const mower = createMower();
+world.root.add(mower.object);
+mower.setBlade(true);
+const ghost = createMower({ ghost: true });
+world.root.add(ghost.object);
+ghost.setPose(-4, 2, 0.3);
+
+// FOV cones on sensors
+const fovDepth = FX.makeFov({ axis: '-z', range: 4, color: FX.palette().depth });
+mower.sensors.depthCam.add(fovDepth.object);
+const fovFront = FX.makeFov({ axis: '+x', range: 6, color: FX.palette().front, hFov: 1.05 });
+mower.sensors.frontCam.add(fovFront.object);
+const footprint = FX.makeFootprint(DEFAULTS.mowerLength, DEFAULTS.mowerWidth, {});
+mower.object.add(footprint.object);
+const riskZone = FX.makeGroundRect(0.45, -0.825, 3.45, 0.825, { color: FX.palette().danger, opacity: 0.2 });
+mower.object.add(riskZone.object);
+
+const scan = FX.makeLidarScan();
+world.root.add(scan.object);
+
+// plan visuals
+let plan, sampler, pathRibbon, swath;
+function circlesOf(m) {
+  const c = m.trees.map((t) => ({ x: t.x, z: t.z, r: t.trunkR, id: t.id }));
+  for (const d of m.detections) if (d.treeId === null) c.push({ x: d.x, z: d.z, r: d.r, id: d.id });
+  return c;
+}
+let circles = circlesOf(map);
+function replan() {
+  if (pathRibbon) pathRibbon.dispose();
+  if (swath) swath.dispose();
+  plan = planCoverage(map, { step: DEFAULTS.demoStep });
+  sampler = G.makeSampler(plan.all);
+  swath = FX.makeSwathTrail(plan.all, DEFAULTS.bladeWidth, {});
+  pathRibbon = FX.makeRibbon(plan.all, { width: 0.1, color: FX.palette().brand, opacity: 0.8, y: 0.03 });
+  pathRibbon.setProgress(1);
+  world.root.add(swath.object, pathRibbon.object);
+  circles = circlesOf(map);
+}
+replan();
+
+// fx demo area (x -14..-2, z 6..22)
+const demo = [];
+const add = (h, o) => { world.root.add(o || h.object); demo.push(h); return h; };
+const pulse = add(FX.makePulse({ maxR: 1.5 })); pulse.object.position.set(-10, 0, 8);
+const wifi = add(FX.makeWifiWaves({})); wifi.object.position.set(-6, 1.2, 8);
+const ring = add(FX.makeGroundRing(-10, 12, 1.2, { dashed: true, fill: 0.15 }));
+const rect = add(FX.makeGroundRect(-8, 10.5, -4.5, 13.5, { color: FX.palette().warn }));
+const arrow = add(FX.makeArrow3D({ x: -12, y: 0.3, z: 16 }, { x: -9, y: 0.3, z: 17.5 }, { color: FX.palette().danger }));
+const rangeC = add(FX.makeRangeCircle(-3, -3, { color: FX.palette().uwb })); rangeC.setRadius(4.2);
+const sun = add(FX.makeSprite('sun', { size: 3 })); sun.object.position.set(-8, 5, 20);
+const flare = add(FX.makeSprite('flare', { size: 1.6 })); flare.object.position.set(-6, 4, 20);
+const spark = add(FX.makeSprite('spark', { size: 0.8 })); spark.object.position.set(-4.5, 3, 20);
+const alert = add(FX.makeSprite('alert', { size: 1.0 })); alert.object.position.set(-3, 3, 20);
+const grass = add(FX.makeGrassPatch(-14, 14, -10, 18, { density: 30, height: 0.45 }));
+const person = FX.makePerson(); person.position.set(-6, 0, 16); world.root.add(person);
+const dog = FX.makeDog(); dog.position.set(-4.5, 0, 16.5); world.root.add(dog);
+const bucket = FX.makeBucket(); bucket.position.set(-3, 0, 16); world.root.add(bucket);
+const stump = FX.makeStump(); stump.position.set(-2, 0, 16); world.root.add(stump);
+const branch = FX.makeBranch(); branch.position.set(-7.5, 0, 19); world.root.add(branch);
+const wb = FX.makeWheelbarrow(); wb.position.set(-3, 0, 19); world.root.add(wb);
+const frame = FX.makeDetectionFrame(world, person, 'คน 0.91', 'danger'); frame.setOffset(0, 0.9, 0);
+const frame2 = FX.makeDetectionFrame(world, dog, 'สุนัข 0.87', 'warn'); frame2.setOffset(0, 0.4, 0);
+const actors = [person, dog, bucket, stump, branch, wb];
+
+// ------------------------------------------------------------ controls
+const layersEl = $('layers');
+for (const n of ['field', 'lanes', 'grid', 'trees', 'props', 'rings', 'zones', 'anchors', 'checkpoint']) {
+  const l = document.createElement('label');
+  l.innerHTML = `<input type="checkbox" checked data-layer="${n}"> ${n}`;
+  layersEl.appendChild(l);
+}
+layersEl.addEventListener('change', (e) => orchard.setLayerVisible(e.target.dataset.layer, e.target.checked));
+$('markers').onchange = (e) => orchard.showMarkers(e.target.checked);
+$('canopy').oninput = (e) => orchard.setCanopyOpacity(+e.target.value);
+
+let lastS = -1, lastR = 1.5;
+function applyMapControls(kind) {
+  const S = +$('sp').value;
+  const rv = $('rg').value;
+  const r = rv === 'max' ? ringMax(S) : +rv;
+  let m = generateMap({ spacing: S, ringRadius: r });
+  if ($('truth').checked) m = applyTruthLabels(m);
+  map = m;
+  orchard.update(map, kind);
+  replan();
+}
+$('sp').onchange = () => applyMapControls('spacing');
+$('rg').onchange = () => applyMapControls('ring');
+$('truth').onchange = () => applyMapControls('label');
+
+$('blade').onchange = (e) => mower.setBlade(e.target.checked);
+$('scan').onchange = (e) => scan.setVisible(e.target.checked);
+$('fov').onchange = (e) => { fovDepth.setVisible(e.target.checked); fovFront.setVisible(e.target.checked); riskZone.setVisible(e.target.checked); };
+$('plabels').onchange = (e) => mower.showPartLabels(world, e.target.checked);
+$('explode').oninput = (e) => mower.explode(+e.target.value);
+$('bump').oninput = (e) => mower.setBumperPush(+e.target.value);
+$('dlift').oninput = (e) => { deadLift = +e.target.value; };
+let deadLift = 0;
+$('hl1').onclick = () => mower.highlight(['lidar', 'depthCam', 'frontCam'], { color: '#2f7fd1' });
+$('hl2').onclick = () => mower.highlight(['imu', 'encoderL', 'encoderR', 'deadWheel', 'driverBox'], { color: '#d7ed87' });
+$('hl3').onclick = () => mower.highlight(['bumper', 'bumperSwitches'], { color: '#c84b31' });
+$('hl0').onclick = () => mower.clearHighlight();
+
+const fieldBounds = () => map.field;
+$('v-top').onclick = () => world.setTopView({ xMin: -14, xMax: map.field.xMax + 2, zMin: -4, zMax: map.field.zMax + 2 }, 1);
+$('v-persp').onclick = () => world.setView({ pos: [26, 42, 50], target: [26, 0, 18] }, 1);
+$('v-follow').onclick = () => world.follow(mower.object, { offset: [-5, 3.5, -3], lookAhead: 2 });
+$('v-close').onclick = () => { world.follow(null); const p = mower.getPose(); world.setView({ pos: [p.x + 1.9, 1.4, p.z + 2.1], target: [p.x, 0.35, p.z] }, 0.8); };
+$('v-demo').onclick = () => world.setView({ pos: [-2, 6, 30], target: [-7, 0, 14] }, 1);
+world.setView({ pos: [26, 42, 50], target: [26, 0, 18] }, 0);
+
+// ------------------------------------------------------------ sweep (spacing x ring) + triangle stats
+function sweep() {
+  const rows = [];
+  const keep = { S: $('sp').value, r: $('rg').value };
+  let allOk = true;
+  for (const S of [6, 8, 12]) {
+    for (const rv of [0.5, 1.5, 'max']) {
+      const r = rv === 'max' ? ringMax(S) : rv;
+      try {
+        const m = applyTruthLabels(generateMap({ spacing: S, ringRadius: r }));
+        orchard.update(m, 'spacing');
+        orchard.update(m, 'ring');
+        orchard.update(m, 'label');
+        orchard.update(m, 'zones');
+        const p = planCoverage(m, { step: 1 });
+        const ok = p.all.length > 2 && p.lengths.total > 0;
+        allOk = allOk && ok;
+        rows.push(`S=${S} ring=${r.toFixed(2)}  passes ${String(p.passes).padStart(2)}  total ${p.lengths.total.toFixed(0).padStart(5)} m  mowArea ${p.mowArea.toFixed(0).padStart(5)}  uncovered ${p.uncovered.length}  ${ok ? 'ok' : 'NO PATH'}`);
+      } catch (e) {
+        allOk = false;
+        rows.push(`S=${S} ring=${r}  ERROR ${e.message}`);
+      }
+    }
+  }
+  $('sweep').textContent = rows.join('\n');
+  T('spacing 6/8/12 x ring 0.5/1.5/max: rebuild + planner without errors', allOk);
+  $('sp').value = keep.S; $('rg').value = keep.r;
+  applyMapControls('spacing');
+}
+sweep();
+
+// ------------------------------------------------------------ animate
+let t = 0;
+let last = performance.now();
+let frames = 0;
+let sDist = 0;
+const out = { x: 0, z: 0, heading: 0, i: 0, kind: undefined };
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  t += dt;
+  frames++;
+  const speed = +$('speed').value;
+  if ($('drive').checked) sDist = (sDist + speed * dt) % sampler.length;
+  const p = sampler.at(sDist, out);
+  const tilt = $('tilt').checked ? { roll: -6 * Math.PI / 180, pitch: 3 * Math.PI / 180 } : {};
+  mower.setPose(p.x, p.z, p.heading, tilt);
+  mower.setWheelRotation(sDist / MOWER_DIMS.wheelR, sDist / MOWER_DIMS.wheelR);
+  mower.setDeadWheel({ rotation: sDist / MOWER_DIMS.deadWheelR, lift: deadLift });
+  mower.tick(dt);
+  swath.setDistance(sDist);
+  ghost.setPose(-4 + Math.cos(t) * 1.5, 2 + Math.sin(t) * 1.5, t + Math.PI / 2);
+  if ($('scan').checked) {
+    const glare = $('glare').checked ? { bearing: p.heading - Math.PI / 2, halfWidth: 0.5, strength: 0.7 } : null;
+    const hits = scan.update({ x: p.x, z: p.z, heading: p.heading, fwd: 0.3 }, circles, { glare, t, seed: 3 });
+    out.hitsCount = hits.hitsById.size;
+  }
+  pulse.update(t); wifi.update(t);
+  person.setWalk(t * 1.2); dog.setWalk(t * 1.6);
+  world.render(dt);
+  if (frames % 30 === 0) {
+    const info = world.renderer.info;
+    $('stats').textContent =
+      `mower tris ${mower.triangles}  (budget 8000)\nghost tris ${ghost.triangles}  (budget 2000)\n` +
+      `orchard tris ${Math.round(orchard.triangles())}\n` +
+      `scene render tris ${info.render.triangles}  (limit 60000)  draw calls ${info.render.calls}\n` +
+      `geometries ${info.memory.geometries}  textures ${info.memory.textures}\n` +
+      `plan: passes ${plan.passes}, total ${plan.lengths.total.toFixed(0)} m, uncovered ${plan.uncovered.length}\n` +
+      `lidar distinct ids hit ${out.hitsCount ?? 0}   s=${sDist.toFixed(1)} / ${sampler.length.toFixed(0)}`;
+    window.__stats = { mowerTris: mower.triangles, ghostTris: ghost.triangles, sceneTris: info.render.triangles, calls: info.render.calls };
+  }
+  requestAnimationFrame(loop);
+}
+showTests();
+requestAnimationFrame(loop);
+window.__dev = { world, mower, orchard, scan, THREE, FX, results, map: () => map };
+</script>
+</body>
+</html>

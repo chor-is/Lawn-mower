@@ -1,0 +1,46 @@
+/* part2b.css: Part 2, sub-parts 5-8 (T4). Prefix .p2b-. Everything else reuses site.css (.lbl, HUD, banner, clip player). */
+
+/* exploded-view / zoom-in control under the clip in the side panel */
+.p2b-explode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 4px;
+}
+.p2b-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.p2b-btn:hover { background: color-mix(in srgb, var(--lime) 35%, var(--surface)); }
+.p2b-btn[aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--cream);
+  border-color: color-mix(in srgb, var(--lime) 55%, var(--brand));
+}
+
+/* small explanatory text in the panel */
+.p2b-hint, .p2b-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.p2b-note {
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  color: var(--ink);
+}
+
+/* 3D labels used by p2-6 / p2-7 / p2-8 */
+.lbl.p2b-wire { border-color: var(--lidar); color: var(--ink); }
+.lbl.p2b-sensor { border-color: var(--front); }

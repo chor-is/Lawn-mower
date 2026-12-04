@@ -1,0 +1,17 @@
+/* part2a.css: Part 2, sub-parts 1-4 (T3). Prefix .p2a-. Only 3D label variants are needed here;
+   everything else reuses site.css (.lbl, HUD, banner, clip player). */
+
+/* UWB range / anchor labels: violet outline and text (token --uwb is readable on both surfaces) */
+.lbl.p2a-uwb { border-color: var(--uwb); color: var(--uwb); }
+
+/* depth-camera reading: blue outline, ink text */
+.lbl.p2a-cam { border-color: var(--depth); border-width: 2px; color: var(--ink); }
+
+/* LiDAR reading: lime outline; flickers when unreliable (class toggled via setTone('danger') in code) */
+.lbl.p2a-lidar { border-color: var(--lidar); border-width: 2px; color: var(--ink); }
+
+/* amber question mark on an ambiguous solution */
+.lbl.p2a-q { min-width: 1.6em; text-align: center; background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
+
+/* map-expectation note under the sensor labels */
+.lbl.p2a-map { border-style: dashed; color: var(--muted); }
