@@ -1,0 +1,10 @@
+{
+  "name": "lawnmower-sim",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ตาสวน: เว็บจำลองแผนที่และการวิ่งของรถตัดหญ้า (static, ไม่ต้อง build)",
+  "scripts": {
+    "build": "echo static site, nothing to build",
+    "dev": "python -m http.server 8000"
+  }
+}
